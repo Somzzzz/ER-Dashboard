@@ -1,0 +1,993 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>ER Dashboard Production</title>
+
+<!-- Firebase -->
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.7.1/firebase-firestore-compat.js"></script>
+
+<!-- Excel -->
+<script src="https://cdn.sheetjs.com/xlsx-0.20.0/package/dist/xlsx.full.min.js"></script>
+
+<style>
+
+body{
+margin:0;
+font-family:'Segoe UI',sans-serif;
+background:#020617;
+color:white;
+}
+
+/* HEADER */
+
+.header{
+display:flex;
+justify-content:space-between;
+align-items:center;
+padding:16px 20px;
+background:#111827;
+border-top:4px solid #16a34a;
+}
+
+.app-title{
+font-size:24px;
+font-weight:700;
+}
+
+.clock{
+background:#16a34a22;
+padding:8px 14px;
+border-radius:10px;
+}
+
+/* TOOLBAR */
+
+.toolbar{
+display:flex;
+gap:10px;
+padding:12px;
+flex-wrap:wrap;
+background:#0f172a;
+}
+
+input,select,button{
+padding:10px;
+border:none;
+border-radius:10px;
+font-size:14px;
+}
+
+button{
+cursor:pointer;
+font-weight:bold;
+}
+
+.export-btn{
+background:#2563eb;
+color:white;
+}
+
+.toggle-btn{
+background:#374151;
+color:white;
+}
+
+/* GRID */
+
+.grid{
+display:grid;
+grid-template-columns:repeat(auto-fit,minmax(340px,1fr));
+gap:15px;
+padding:15px;
+}
+
+/* CARD */
+
+.card{
+background:#111827;
+padding:15px;
+border-radius:16px;
+box-shadow:0 0 10px rgba(0,0,0,.35);
+}
+
+/* TRIAGE */
+
+.triage-bar{
+padding:10px;
+border-radius:10px;
+margin:8px 0;
+font-weight:700;
+text-align:center;
+}
+
+.t1{
+background:#7f1d1d;
+box-shadow:0 0 10px rgba(220,38,38,.6);
+}
+
+.t2{
+background:#ef4444;
+}
+
+.t3{
+background:#facc15;
+color:black;
+}
+
+.t4{
+background:#16a34a;
+}
+
+.t5{
+background:white;
+color:black;
+}
+
+/* STATUS */
+
+.status{
+display:flex;
+justify-content:space-between;
+padding:8px;
+margin-top:6px;
+border-radius:10px;
+background:#1f2937;
+}
+
+.completed{
+background:#14532d;
+}
+
+.warning{
+background:#854d0e;
+animation:blinkY 1s infinite;
+}
+
+.critical{
+background:#7f1d1d;
+animation:blinkR .7s infinite;
+}
+
+@keyframes blinkY{
+50%{opacity:.5;}
+}
+
+@keyframes blinkR{
+50%{opacity:.3;}
+}
+
+/* BADGE */
+
+.badge{
+padding:5px 12px;
+border-radius:999px;
+font-size:12px;
+cursor:pointer;
+}
+
+.pending{
+background:#374151;
+}
+
+.progress{
+background:#2563eb;
+}
+
+.done{
+background:#16a34a;
+}
+
+
+
+
+/* BUTTONS */
+
+
+
+
+.btn-discharge{
+background:#4ade80;
+color:black;
+}
+
+.btn-admit{
+background:#fb923c;
+color:white;
+}
+
+.btn-transfer{
+background:#38bdf8;
+color:black;
+}
+
+button:hover{
+opacity:.92;
+transform:scale(1.02);
+}
+
+</style>
+</head>
+
+<body>
+
+<div class="header">
+<div class="app-title">🚑 ER Dashboard</div>
+<div id="clock" class="clock"></div>
+</div>
+
+<!-- TOOLBAR -->
+
+<div class="toolbar">
+
+<input id="searchHN" placeholder="Search HN">
+
+<input id="hn" placeholder="HN">
+
+<select id="triage">
+<option value="1">Triage 1</option>
+<option value="2">Triage 2</option>
+<option value="3">Triage 3</option>
+<option value="4">Triage 4</option>
+<option value="5">Triage 5</option>
+</select>
+
+<select id="bed">
+<option>Bed1</option>
+<option>Bed2</option>
+<option>Bed3</option>
+<option>Bed4</option>
+<option>Bed5</option>
+<option>Bed6</option>
+<option>Bed7</option>
+<option>PR1</option>
+</select>
+
+<button onclick="addPatient()">ADD</button>
+
+<button onclick="enableSound()">
+🔊 Sound
+</button>
+
+<button class="toggle-btn" onclick="togglePending()">
+👁 Pending
+</button>
+
+<!-- EXPORT FILTER -->
+
+<input type="date" id="fromDate">
+<span style="align-self:center;color:white;">to</span>
+<input type="date" id="toDate">
+
+<button class="export-btn" onclick="exportExcel()">
+📥 Export Excel
+</button>
+
+</div>
+
+<div id="board" class="grid"></div>
+
+<script>
+
+/* FIREBASE CONFIG */
+
+const firebaseConfig = {
+  apiKey: "AIzaSyAxUZUIWPjHQ4IwpF2lMXSuEPtpUqzWhjs",
+  authDomain: "project-f8e7737e-aefe-4bc3-b1f.firebaseapp.com",
+  projectId: "project-f8e7737e-aefe-4bc3-b1f",
+  storageBucket: "project-f8e7737e-aefe-4bc3-b1f.firebasestorage.app",
+  messagingSenderId: "473504887429",
+  appId: "1:473504887429:web:9ac3b3dab9dcc02bd66fec",
+  measurementId: "G-KQ6HHYQZLN"
+};
+
+firebase.initializeApp(firebaseConfig);
+
+const db=firebase.firestore();
+
+/* GLOBAL */
+
+let showPending=true;
+
+let latestSnapshot=[];
+
+let soundEnabled=false;
+
+let playedAlerts={};
+
+/* AUDIO */
+
+const soundWarning=new Audio(
+"https://actions.google.com/sounds/v1/alarms/beep_short.ogg"
+);
+
+const soundCritical=new Audio(
+"https://actions.google.com/sounds/v1/alarms/alarm_clock.ogg"
+);
+
+/* SLA */
+
+const SLA={
+lab:45,
+trop:30,
+xray:60,
+ct:30,
+observe:30
+};
+
+const labels={
+lab:"Lab",
+trop:"Trop I",
+xray:"X-ray",
+ct:"CT",
+observe:"inj.Obs"
+};
+
+const taskOrder=["lab","trop","xray","ct","observe"];
+
+/* CLOCK */
+
+setInterval(()=>{
+clock.innerText=new Date().toLocaleTimeString();
+},1000);
+
+/* SOUND */
+
+async function enableSound(){
+
+soundEnabled=true;
+
+try{
+await soundWarning.play();
+soundWarning.pause();
+soundWarning.currentTime=0;
+}catch(e){}
+
+alert("Sound Enabled");
+
+}
+
+/* HELPERS */
+
+function togglePending(){
+
+showPending=!showPending;
+
+renderDashboard();
+
+}
+
+function getShift(date){
+
+let h=new Date(date).getHours();
+
+if(h>=7 && h<15) return "Morning";
+
+if(h>=15 && h<23) return "Evening";
+
+return "Night";
+
+}
+
+function getDay(date){
+
+return new Date(date).toLocaleDateString(
+'en-US',
+{weekday:'long'}
+);
+
+}
+
+function getDateOnly(date){
+
+return new Date(date).toLocaleDateString();
+
+}
+
+function getTimeOnly(date){
+
+return new Date(date).toLocaleTimeString(
+[],
+{hour:'2-digit',minute:'2-digit'}
+);
+
+}
+
+function tat(start,end){
+
+if(!start || !end) return "-";
+
+return Math.floor((end-start)/60000);
+
+}
+
+function forward(start,end){
+
+if(!start) return "-";
+
+if(end){
+return Math.floor((end-start)/60000);
+}
+
+return Math.floor((Date.now()-start)/60000);
+
+}
+
+function remain(start,sla,end){
+
+if(!start) return sla;
+
+let used;
+
+if(end){
+used=Math.floor((end-start)/60000);
+}else{
+used=Math.floor((Date.now()-start)/60000);
+}
+
+return sla-used;
+
+}
+
+/* ADD */
+
+async function addPatient(){
+
+let hn=document.getElementById("hn").value.trim();
+
+let tri=document.getElementById("triage").value;
+
+let bed=document.getElementById("bed").value;
+
+if(!hn) return alert("HN required");
+
+await db.collection("beds").doc(bed).set({
+
+id:bed,
+
+hn,
+
+tri,
+
+arrivalTime:Date.now(),
+
+consult:{
+state:"none",
+start:null,
+end:null
+},
+
+statuses:{
+lab:{state:"none",start:null,end:null},
+trop:{state:"none",start:null,end:null},
+xray:{state:"none",start:null,end:null},
+ct:{state:"none",start:null,end:null},
+observe:{state:"none",start:null,end:null}
+},
+
+disposition:null,
+admitStart:null
+
+});
+
+renderDashboard();
+
+}
+
+/* STATUS */
+
+async function toggleStatus(bed,key,data){
+
+let s=data.statuses[key];
+
+if(s.state==="none"){
+
+s.state="ordered";
+s.start=Date.now();
+
+}
+else if(s.state==="ordered"){
+
+s.state="completed";
+s.end=Date.now();
+
+}
+else{
+
+s.state="none";
+s.start=null;
+s.end=null;
+
+}
+
+await db.collection("beds").doc(bed).update({
+statuses:data.statuses
+});
+
+}
+
+/* CONSULT */
+
+async function toggleConsult(bed,data){
+
+let c=data.consult;
+
+if(c.state==="none"){
+
+c.state="active";
+c.start=Date.now();
+
+}
+else if(c.state==="active"){
+
+c.state="completed";
+c.end=Date.now();
+
+}
+else{
+
+c.state="none";
+c.start=null;
+c.end=null;
+
+}
+
+await db.collection("beds").doc(bed).update({
+consult:data.consult
+});
+
+}
+
+/* DISPOSITION */
+
+
+async function setDisposition(bed,type,data){
+
+if(type==="Admit"){
+
+await db.collection("beds")
+.doc(bed)
+.update({
+disposition:"waiting",
+admitStart:Date.now()
+});
+
+return;
+
+}
+
+let now=Date.now();
+
+let timeInER=Math.floor((now-data.arrivalTime)/60000);
+
+await db.collection("history").add({
+
+date:getDateOnly(data.arrivalTime),
+dayOfWeek:getDay(data.arrivalTime),
+arrivalShift:getShift(data.arrivalTime),
+arrivalTime:getTimeOnly(data.arrivalTime),
+month:new Date(data.arrivalTime).getMonth()+1,
+year:new Date(data.arrivalTime).getFullYear(),
+
+hn:data.hn,
+bed:data.id,
+triage:data.tri,
+
+labTAT:tat(data.statuses.lab.start,data.statuses.lab.end),
+tropTAT:tat(data.statuses.trop.start,data.statuses.trop.end),
+xrayTAT:tat(data.statuses.xray.start,data.statuses.xray.end),
+ctTAT:tat(data.statuses.ct.start,data.statuses.ct.end),
+observeTAT:tat(data.statuses.observe.start,data.statuses.observe.end),
+doctorConsultTime:tat(data.consult.start,data.consult.end),
+
+waitingBedTime:data.admitStart ? Math.floor((now-data.admitStart)/60000) : "-",
+
+timeInER:timeInER,
+disposition:type,
+createdTimestamp:new Date().toISOString()
+
+});
+
+await db.collection("beds").doc(bed).delete();
+
+}
+
+async function completeAdmit(bed,data){
+
+let now=Date.now();
+let timeInER=Math.floor((now-data.arrivalTime)/60000);
+
+await db.collection("history").add({
+
+date:getDateOnly(data.arrivalTime),
+dayOfWeek:getDay(data.arrivalTime),
+arrivalShift:getShift(data.arrivalTime),
+arrivalTime:getTimeOnly(data.arrivalTime),
+month:new Date(data.arrivalTime).getMonth()+1,
+year:new Date(data.arrivalTime).getFullYear(),
+
+hn:data.hn,
+bed:data.id,
+triage:data.tri,
+
+labTAT:tat(data.statuses.lab.start,data.statuses.lab.end),
+tropTAT:tat(data.statuses.trop.start,data.statuses.trop.end),
+xrayTAT:tat(data.statuses.xray.start,data.statuses.xray.end),
+ctTAT:tat(data.statuses.ct.start,data.statuses.ct.end),
+observeTAT:tat(data.statuses.observe.start,data.statuses.observe.end),
+doctorConsultTime:tat(data.consult.start,data.consult.end),
+
+waitingBedTime:Math.floor((now-data.admitStart)/60000),
+
+timeInER:timeInER,
+disposition:"Admit",
+createdTimestamp:new Date().toISOString()
+
+});
+
+await db.collection("beds").doc(bed).delete();
+
+}
+
+/* EXPORT */
+
+
+async function exportExcel(){
+
+let rows=[];
+
+let snapshot=await db.collection("history").get();
+
+
+let fromDate=document.getElementById("fromDate").value;
+let toDate=document.getElementById("toDate").value;
+
+
+snapshot.forEach(doc=>{
+
+let d=doc.data();
+
+/* FILTER */
+
+if(fromDate && toDate){
+let rowDate=new Date(d.createdTimestamp).getTime();
+let start=new Date(fromDate+"T00:00:00").getTime();
+let end=new Date(toDate+"T23:59:59").getTime();
+if(rowDate<start || rowDate>end) return;
+}
+
+rows.push({
+
+"Date":d.date,
+
+"Day of Week":d.dayOfWeek,
+
+"Arrival Shift":d.arrivalShift,
+
+"Arrival Time":d.arrivalTime,
+
+"HN":d.hn,
+
+"Bed":d.bed,
+
+"Triage":d.triage,
+
+"Lab TAT (min)":d.labTAT,
+
+"Trop I TAT (min)":d.tropTAT,
+
+"X-ray TAT (min)":d.xrayTAT,
+
+"CT TAT (min)":d.ctTAT,
+
+"inj.Obs TAT (min)":d.observeTAT,
+
+"Doctor Consult Time (min)":d.doctorConsultTime,
+
+"Waiting Bed Time (min)":d.waitingBedTime,
+
+"Time in ER (min)":d.timeInER,
+
+"Disposition":d.disposition,
+
+"Created Timestamp":d.createdTimestamp
+
+});
+
+});
+
+let ws=XLSX.utils.json_to_sheet(rows);
+
+let wb=XLSX.utils.book_new();
+
+XLSX.utils.book_append_sheet(
+wb,
+ws,
+"ER History"
+);
+
+XLSX.writeFile(
+wb,
+"ER_History_Report.xlsx"
+);
+
+}
+
+/* RENDER */
+
+function renderDashboard(){
+
+board.innerHTML="";
+
+let q=document.getElementById("searchHN")
+.value
+.toLowerCase();
+
+latestSnapshot.forEach(doc=>{
+
+let b=doc.data();
+
+if(
+q &&
+!b.hn.toLowerCase().includes(q)
+){
+return;
+}
+
+let html=`
+<div class="card">
+
+<div style="font-size:28px;font-weight:800;">${b.id}</div>
+
+<div class="triage-bar t${b.tri}">
+Triage ${b.tri}
+</div>
+
+<div>HN: ${b.hn}</div>
+
+<div>⏱ ${forward(b.arrivalTime)}m</div>
+`;
+
+/* TASKS */
+
+for(let k of taskOrder){
+
+let s=b.statuses[k];
+
+if(!showPending && s.state==="none"){
+continue;
+}
+
+let cls="";
+
+let remainTime=SLA[k];
+
+if(s.start){
+remainTime=remain(s.start,SLA[k],s.end);
+}
+
+if(s.state==="ordered"){
+
+let alertKey=b.id+"_"+k;
+
+if(remainTime<=0){
+
+cls="critical";
+
+if(soundEnabled && !playedAlerts[alertKey]){
+
+soundCritical.play();
+
+playedAlerts[alertKey]=true;
+
+}
+
+}
+else if(remainTime<=10){
+
+cls="warning";
+
+if(soundEnabled && remainTime===10){
+
+soundWarning.play();
+
+}
+
+}
+
+if(remainTime>10){
+
+delete playedAlerts[alertKey];
+
+}
+
+}
+
+if(s.state==="completed"){
+cls="completed";
+}
+
+let t="-";
+
+if(s.state==="ordered"){
+t=remainTime+"m";
+}
+
+if(s.state==="completed"){
+t=tat(s.start,s.end)+"m";
+}
+
+html+=`
+
+<div class="status ${cls}">
+
+<span>${labels[k]} (${t})</span>
+
+<span
+class="badge ${s.state==="ordered"?"progress":s.state==="completed"?"done":"pending"}"
+onclick='toggleStatus("${b.id}","${k}",${JSON.stringify(b).replace(/'/g,"&apos;")})'
+>
+
+${s.state==="ordered"
+?"In Progress"
+:s.state==="completed"
+?"Completed"
+:"Pending"}
+
+</span>
+
+</div>
+
+`;
+
+}
+
+/* CONSULT */
+
+let c=b.consult;
+
+let cTime="-";
+
+if(c.state==="active"){
+cTime=forward(c.start)+"m";
+}
+
+if(c.state==="completed"){
+cTime=tat(c.start,c.end)+"m";
+}
+
+let cClass=
+c.state==="completed"
+?"completed"
+:"";
+
+html+=`
+
+<div class="status ${cClass}">
+
+<span>Doctor Consult (${cTime})</span>
+
+<span
+class="badge ${c.state==="active"?"progress":c.state==="completed"?"done":"pending"}"
+onclick='toggleConsult("${b.id}",${JSON.stringify(b).replace(/'/g,"&apos;")})'
+>
+
+${c.state==="active"
+?"In Progress"
+:c.state==="completed"
+?"Completed"
+:"Pending"}
+
+</span>
+
+</div>
+
+`;
+
+/* WAIT FOR BED */
+
+if(
+b.disposition &&
+String(b.disposition).toLowerCase()==="waiting"
+){
+
+let waitTime=Math.floor((Date.now()-b.admitStart)/60000);
+
+let waitClass="";
+if(waitTime>=30){ waitClass="critical"; }
+
+html+=`
+<div class="status ${waitClass}">
+<span>🏥 Wait for Bed</span>
+<span>${waitTime}m</span>
+</div>
+`;
+
+html+=`
+<div style="margin-top:10px;">
+<button
+class="btn-admit"
+onclick='completeAdmit("${b.id}",${JSON.stringify(b).replace(/'/g,"&apos;")})'
+>
+🏥 Bed Ready
+</button>
+</div>
+`;
+
+}else{
+
+html+=`
+
+<div style="margin-top:10px;">
+
+<button
+class="btn-discharge"
+onclick='setDisposition("${b.id}","Discharge",${JSON.stringify(b).replace(/'/g,"&apos;")})'
+>
+Discharge
+</button>
+
+<button
+class="btn-admit"
+onclick='setDisposition("${b.id}","Admit",${JSON.stringify(b).replace(/'/g,"&apos;")})'
+>
+Admit
+</button>
+
+<button
+class="btn-transfer"
+onclick='setDisposition("${b.id}","Transfer",${JSON.stringify(b).replace(/'/g,"&apos;")})'
+>
+Transfer
+</button>
+
+</div>
+
+`;
+
+}
+
+html+=`</div>`;
+
+board.innerHTML+=html;
+
+});
+
+}
+
+/* REALTIME FIREBASE */
+
+db.collection("beds").onSnapshot(snapshot=>{
+
+latestSnapshot=[];
+
+snapshot.forEach(doc=>{
+
+latestSnapshot.push(doc);
+
+});
+
+renderDashboard();
+
+});
+
+
+document
+.getElementById("searchHN")
+.addEventListener("input",renderDashboard);
+
+/* LIVE TIMER */
+
+setInterval(()=>{
+
+if(latestSnapshot.length){
+renderDashboard();
+}
+
+},1000);
+
+</script>
+
+</body>
+</html>
